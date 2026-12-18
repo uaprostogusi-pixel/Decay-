@@ -1,0 +1,1249 @@
+local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local UserInputService=game:GetService("UserInputService")
+local Workspace=game:GetService("Workspace")
+local CoreGui=game:GetService("CoreGui")
+local CollectionService=game:GetService("CollectionService")
+local TeleportService=game:GetService("TeleportService")
+local Lighting=game:GetService("Lighting")
+local LocalPlayer=Players.LocalPlayer
+local camera=Workspace.CurrentCamera
+local cfg={espPlayers=true,espBots=false,aimbot=true,aimPlayers=true,aimBots=false,fov=160,smooth=0.10,smoothEnabled=false,maxDist=1200,teamCheck=true,wallCheck=true,showName=true,showDist=true,fovCircle=true,targetHp=true,boxSize=60,espDist=1200,aimPart="Head",chamsPlayers=false,chamsBots=false,oreEsp=false}
+local AIM_OFFSET_Y=-0.45
+local BOX_SIZE=60
+local uiParent=CoreGui
+pcall(function()if type(gethui)=="function"then local h=gethui()if h then uiParent=h end end end)
+local function randName()return tostring(math.random(100000000,999999999)).."_"..tostring(math.random(1000,9999))end
+local gui=Instance.new("ScreenGui")
+gui.Name=randName()
+gui.ResetOnSpawn=false
+gui.IgnoreGuiInset=true
+gui.Enabled=true
+gui.DisplayOrder=math.random(1,1000000)
+gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+pcall(function()if Enum.ScreenInsets and Enum.ScreenInsets.None then gui.ScreenInsets=Enum.ScreenInsets.None end end)
+gui.Parent=uiParent
+pcall(function()if syn and syn.protect_gui then syn.protect_gui(gui)end if protect_gui then protect_gui(gui)end end)
+local brightCfg={enabled=false}
+local speedCfg={enabled=false,value=8.0}
+local jumpCfg={enabled=false,boost=15}
+local FULLBRIGHT_RENDER_NAME="FB_"..tostring(math.random(100000,999999))
+local BRIGHT_TARGETS={ClockTime=12,Brightness=3,Ambient=Color3.fromRGB(255,255,255),OutdoorAmbient=Color3.fromRGB(255,255,255),GlobalShadows=false,FogStart=0,FogEnd=1e9,EnvironmentDiffuseScale=1,EnvironmentSpecularScale=1}
+local brightConnections={}
+local function applyBright()
+pcall(function()
+if Lighting.ClockTime~=BRIGHT_TARGETS.ClockTime then Lighting.ClockTime=BRIGHT_TARGETS.ClockTime end
+if Lighting.Brightness~=BRIGHT_TARGETS.Brightness then Lighting.Brightness=BRIGHT_TARGETS.Brightness end
+if Lighting.Ambient~=BRIGHT_TARGETS.Ambient then Lighting.Ambient=BRIGHT_TARGETS.Ambient end
+if Lighting.OutdoorAmbient~=BRIGHT_TARGETS.OutdoorAmbient then Lighting.OutdoorAmbient=BRIGHT_TARGETS.OutdoorAmbient end
+if Lighting.GlobalShadows~=BRIGHT_TARGETS.GlobalShadows then Lighting.GlobalShadows=BRIGHT_TARGETS.GlobalShadows end
+if Lighting.FogStart~=BRIGHT_TARGETS.FogStart then Lighting.FogStart=BRIGHT_TARGETS.FogStart end
+if Lighting.FogEnd~=BRIGHT_TARGETS.FogEnd then Lighting.FogEnd=BRIGHT_TARGETS.FogEnd end
+if Lighting.EnvironmentDiffuseScale~=BRIGHT_TARGETS.EnvironmentDiffuseScale then Lighting.EnvironmentDiffuseScale=BRIGHT_TARGETS.EnvironmentDiffuseScale end
+if Lighting.EnvironmentSpecularScale~=BRIGHT_TARGETS.EnvironmentSpecularScale then Lighting.EnvironmentSpecularScale=BRIGHT_TARGETS.EnvironmentSpecularScale end
+end)
+for _,obj in ipairs(Lighting:GetChildren())do
+if obj:IsA("Atmosphere")then pcall(function()if obj.Density~=0 then obj.Density=0 end if obj.Haze~=0 then obj.Haze=0 end if obj.Glare~=0 then obj.Glare=0 end end)end
+end
+end
+local function bindBrightSignals()
+for prop in pairs(BRIGHT_TARGETS)do
+local ok,conn=pcall(function()return Lighting:GetPropertyChangedSignal(prop):Connect(function()if brightCfg.enabled then pcall(applyBright)end end)end)
+if ok and conn then table.insert(brightConnections,conn)end
+end
+end
+bindBrightSignals()
+local function unbindBrightSignals()
+for _,conn in ipairs(brightConnections)do pcall(function()conn:Disconnect()end)end
+brightConnections={}
+end
+task.spawn(function()while true do if brightCfg.enabled then pcall(applyBright)task.wait(0.2)else task.wait(0.3)end end end)
+local fovFrame=Instance.new("Frame")
+fovFrame.AnchorPoint=Vector2.new(0.5,0.5)
+fovFrame.Position=UDim2.new(0.5,0,0.5,0)
+fovFrame.BackgroundTransparency=1
+fovFrame.BorderSizePixel=0
+fovFrame.ZIndex=1
+fovFrame.Parent=gui
+local fovCorner=Instance.new("UICorner")
+fovCorner.CornerRadius=UDim.new(0.5,0)
+fovCorner.Parent=fovFrame
+local fovStroke=Instance.new("UIStroke")
+fovStroke.Color=Color3.fromRGB(230,230,230)
+fovStroke.Thickness=1.4
+fovStroke.Transparency=0.35
+fovStroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+fovStroke.Parent=fovFrame
+local FOV_COLOR_DEFAULT=Color3.fromRGB(230,230,230)
+local FOV_COLOR_PLAYER=Color3.fromRGB(255,60,60)
+local FOV_COLOR_BOT=Color3.fromRGB(168,85,247)
+local function updateFovVisual()
+fovFrame.Visible=cfg.fovCircle and cfg.aimbot
+if not camera then return end
+local vs=camera.ViewportSize
+if vs.X<=0 or vs.Y<=0 then return end
+local gs=gui.AbsoluteSize
+if gs.X<=0 or gs.Y<=0 then return end
+local scaleX=gs.X/vs.X
+local scaleY=gs.Y/vs.Y
+local r=cfg.fov*scaleX
+fovFrame.Size=UDim2.new(0,r*2,0,r*2*(scaleY/scaleX))
+fovFrame.Position=UDim2.new(0.5,0,0.5,0)
+local color=FOV_COLOR_DEFAULT
+if lockedChar then if Players:GetPlayerFromCharacter(lockedChar)then color=FOV_COLOR_PLAYER else color=FOV_COLOR_BOT end end
+if fovStroke.Color~=color then fovStroke.Color=color end
+end
+local espPlayers={}
+local botEsp={}
+local function newBoxEntry()
+local e={}
+e.container=Instance.new("Frame")
+e.container.BackgroundTransparency=1
+e.container.BorderSizePixel=0
+e.container.ZIndex=2
+e.container.Parent=gui
+local function makePart()
+local f=Instance.new("Frame")
+f.BackgroundColor3=Color3.fromRGB(235,235,235)
+f.BorderSizePixel=0
+f.ZIndex=3
+f.Parent=e.container
+return f
+end
+e.top=makePart()
+e.bottom=makePart()
+e.left=makePart()
+e.right=makePart()
+e.hp=Instance.new("TextLabel")
+e.hp.BackgroundTransparency=1
+e.hp.TextColor3=Color3.fromRGB(60,230,80)
+e.hp.TextStrokeTransparency=0.2
+e.hp.TextSize=12
+e.hp.Font=Enum.Font.SourceSansBold
+e.hp.ZIndex=4
+e.hp.Visible=false
+e.hp.Parent=e.container
+e.name=Instance.new("TextLabel")
+e.name.BackgroundTransparency=1
+e.name.TextColor3=Color3.fromRGB(245,245,245)
+e.name.TextStrokeTransparency=0.2
+e.name.TextSize=12
+e.name.Font=Enum.Font.SourceSansBold
+e.name.ZIndex=4
+e.name.Visible=false
+e.name.Parent=e.container
+e.info=Instance.new("TextLabel")
+e.info.BackgroundTransparency=1
+e.info.TextColor3=Color3.fromRGB(225,225,225)
+e.info.TextStrokeTransparency=0.2
+e.info.TextSize=11
+e.info.Font=Enum.Font.SourceSans
+e.info.ZIndex=4
+e.info.Visible=false
+e.info.Parent=e.container
+return e
+end
+local function hideBox(e)if e then e.container.Visible=false end end
+local function destroyBox(tbl,key)local e=tbl[key]if not e then return end pcall(function()e.container:Destroy()end)tbl[key]=nil end
+local function clearTable(tbl)local keys={}for k in pairs(tbl)do table.insert(keys,k)end for _,k in ipairs(keys)do destroyBox(tbl,k)end end
+local function ensurePlayerBox(plr)if plr==LocalPlayer or espPlayers[plr]then return end espPlayers[plr]=newBoxEntry()end
+local function ensureBotBox(bot)if botEsp[bot]then return end botEsp[bot]=newBoxEntry()end
+local function isSameTeam(plr)
+if not plr or plr==LocalPlayer then return false end
+local ok1,t1=pcall(function()return plr.Team end)
+local ok2,t2=pcall(function()return LocalPlayer.Team end)
+return ok1 and ok2 and t1~=nil and t2~=nil and t1==t2
+end
+local function getHumanoid(char)
+if not char then return nil end
+local h=char:FindFirstChildOfClass("Humanoid")
+if h then return h end
+local ok,h2=pcall(function()return char:FindFirstChildWhichIsA("Humanoid",true)end)
+return ok and h2 or nil
+end
+local function getHead(char)
+if not char then return nil end
+local h=char:FindFirstChild("Head")
+if h and h:IsA("BasePart")then return h end
+local ok,h2=pcall(function()return char:FindFirstChild("Head",true)end)
+if ok and h2 and h2:IsA("BasePart")then return h2 end
+return nil
+end
+local function getRoot(char)
+if not char then return nil end
+local names={"HumanoidRootPart","UpperTorso","LowerTorso","Torso","Body"}
+for _,n in ipairs(names)do local p=char:FindFirstChild(n)if p and p:IsA("BasePart")then return p end end
+if char.PrimaryPart and char.PrimaryPart:IsA("BasePart")then return char.PrimaryPart end
+return nil
+end
+local function getEntityPos(char)
+if not char then return nil end
+local head=getHead(char)
+if head then return head.Position end
+local root=getRoot(char)
+if root then return root.Position+Vector3.new(0,1.2,0)end
+if char.PrimaryPart then return char.PrimaryPart.Position end
+return nil
+end
+local function getAimTargetPos(char)
+if not char then return nil end
+if cfg.aimPart=="Body"then
+local root=getRoot(char)
+if root then return root.Position+Vector3.new(0,0.8,0)end
+local head=getHead(char)
+if head then return head.Position+Vector3.new(0,AIM_OFFSET_Y,0)end
+if char.PrimaryPart then return char.PrimaryPart.Position end
+return nil
+else
+local head=getHead(char)
+if head then return head.Position+Vector3.new(0,AIM_OFFSET_Y,0)end
+local root=getRoot(char)
+if root then return root.Position+Vector3.new(0,0.8,0)end
+if char.PrimaryPart then return char.PrimaryPart.Position end
+return nil
+end
+end
+local function getEntityHealth(char)
+local hum=getHumanoid(char)
+if hum and hum.Health>0 then return hum.Health,hum.MaxHealth,hum end
+local ok,attr=pcall(function()return char:GetAttribute("Health")or char:GetAttribute("HP")end)
+if ok and type(attr)=="number"and attr>0 then
+local ok2,mattr=pcall(function()return char:GetAttribute("MaxHealth")or char:GetAttribute("MaxHP")end)
+return attr,(type(mattr)=="number"and mattr or 100),hum
+end
+if hum then return hum.Health,hum.MaxHealth,hum end
+local hv=char:FindFirstChild("Health")
+if hv and hv:IsA("ValueBase")and type(hv.Value)=="number"then return hv.Value,100,nil end
+return 1,1,nil
+end
+local function isAliveEntity(char)if not char or not char.Parent then return false end local hp=getEntityHealth(char)return hp>0 end
+local SLEEP_NAMES={"Sleeping","IsSleeping","Sleep","sleeping","isSleeping","InSleep"}
+local function checkSleepContainer(inst)
+if not inst then return false end
+for _,attrName in ipairs(SLEEP_NAMES)do local ok,val=pcall(function()return inst:GetAttribute(attrName)end)if ok and val~=nil then if val==true or(type(val)=="number"and val>0)then return true end end end
+for _,childName in ipairs(SLEEP_NAMES)do
+local ch=inst:FindFirstChild(childName,true)
+if ch then
+if ch:IsA("BoolValue")and ch.Value==true then return true end
+if(ch:IsA("NumberValue")or ch:IsA("IntValue"))and ch.Value>0 then return true end
+if ch:IsA("StringValue")and string.lower(ch.Value)~="false"and ch.Value~="0"and ch.Value~=""then return true end
+end
+end
+return false
+end
+local function isSleeping(char,plr)
+if not char then return false end
+if plr and checkSleepContainer(plr)then return true end
+if checkSleepContainer(char)then return true end
+local hum=getHumanoid(char)
+if hum then
+if checkSleepContainer(hum)then return true end
+if hum.Sit or hum.SeatPart~=nil then
+local seat=hum.SeatPart
+if seat then
+local sname=string.lower(seat.Name)
+local pname=seat.Parent and string.lower(seat.Parent.Name)or""
+if string.find(sname,"bed")or string.find(sname,"sleep")or string.find(pname,"bed")or string.find(pname,"sleep")or checkSleepContainer(seat)or checkSleepContainer(seat.Parent)then return true end
+end
+end
+end
+local okTag,hasTag=pcall(function()return CollectionService:HasTag(char,"Sleeping")or CollectionService:HasTag(char,"Sleep")or CollectionService:HasTag(char,"IsSleeping")end)
+if okTag and hasTag then return true end
+if plr then local okTag2,hasTag2=pcall(function()return CollectionService:HasTag(plr,"Sleeping")or CollectionService:HasTag(plr,"Sleep")or CollectionService:HasTag(plr,"IsSleeping")end)if okTag2 and hasTag2 then return true end end
+return false
+end
+local function getBoxWorld(char)
+if not char or not char.Parent then return nil end
+local minY,maxY=math.huge,-math.huge
+local tool=char:FindFirstChildOfClass("Tool")
+local count=0
+for _,d in ipairs(char:GetDescendants())do
+if d:IsA("BasePart")and d.Transparency<0.95 then
+if not(tool and d:IsDescendantOf(tool))then
+local y=d.Position.Y
+local hy=math.abs(d.CFrame.RightVector.Y)*(d.Size.X*0.5)+math.abs(d.CFrame.UpVector.Y)*(d.Size.Y*0.5)+math.abs(d.CFrame.LookVector.Y)*(d.Size.Z*0.5)
+minY=math.min(minY,y-hy)
+maxY=math.max(maxY,y+hy)
+count=count+1
+end
+end
+end
+local ref=getRoot(char)or getHead(char)or char.PrimaryPart
+local cx=ref and ref.Position.X or 0
+local cz=ref and ref.Position.Z or 0
+if count>0 and maxY-minY>0.4 and maxY-minY<25 then return Vector3.new(cx,maxY+0.15,cz),Vector3.new(cx,minY-0.15,cz)end
+local ok,cf,sz=pcall(function()return char:GetBoundingBox()end)
+if ok and cf and sz and sz.Y>0.3 and sz.Y<30 then return cf.Position+Vector3.new(0,sz.Y*0.5,0),cf.Position-Vector3.new(0,sz.Y*0.5,0)end
+local head=getHead(char)
+local root=getRoot(char)
+if head and root then
+local topPos=head.Position+Vector3.new(0,0.55,0)
+local botPos=root.Position-Vector3.new(0,2.0,0)
+if topPos.Y-botPos.Y>0.5 then return topPos,botPos end
+end
+return nil
+end
+local rayParams=RaycastParams.new()
+rayParams.FilterType=Enum.RaycastFilterType.Exclude
+local function isVisible(char,targetPos)
+if not cfg.wallCheck or not camera then return true end
+local filter={camera}
+if LocalPlayer.Character then table.insert(filter,LocalPlayer.Character)end
+rayParams.FilterDescendantsInstances=filter
+local origin=camera.CFrame.Position
+local dir=targetPos-origin
+if dir.Magnitude<1 then return true end
+local ok,res=pcall(function()return Workspace:Raycast(origin,dir,rayParams)end)
+if not ok or not res then return true end
+return res.Instance:IsDescendantOf(char)
+end
+local botCache={}
+local botsFoundCount=0
+local botCounterLabel=nil
+local BOT_KEYWORDS={bot=true,bots=true,rig=true,rigs=true,npc=true,npcs=true,dummy=true,dummies=true,enemy=true,enemies=true,target=true,targets=true}
+local function nameLooksLikeBot(m)
+if not m or not m.Name then return false end
+local lower=string.lower(m.Name)
+if BOT_KEYWORDS[lower]then return true end
+for token in string.gmatch(lower,"[%a]+")do if BOT_KEYWORDS[token]then return true end end
+return false
+end
+local function isBotModel(m)
+if not m or m==LocalPlayer.Character then return false end
+if Players:GetPlayerFromCharacter(m)then return false end
+if isSleeping(m,nil)then return false end
+local hum=getHumanoid(m)
+if hum then
+local hp=hum.Health
+local attrHp=m:GetAttribute("Health")or m:GetAttribute("HP")
+if(hp<=0)and not(type(attrHp)=="number"and attrHp>0)then return false end
+if getHead(m)or getRoot(m)or m.PrimaryPart then return true end
+end
+local head=getHead(m)
+local root=getRoot(m)
+if head and(root or m.PrimaryPart)then return getEntityHealth(m)>0 end
+if nameLooksLikeBot(m)then
+local ok,cf,sz=pcall(function()return m:GetBoundingBox()end)
+if ok and cf and sz and sz.Magnitude>0.5 and sz.Magnitude<30 then return getEntityHealth(m)>0 end
+end
+return false
+end
+local IGNORE_CONTAINERS={Camera=true,Terrain=true,Debris=true,Effects=true,EffectsFolder=true,Sounds=true,Sound=true,Lighting=true,Teams=true}
+local function scanBots()
+local found={}
+local seen={}
+local camPos=camera and camera.CFrame.Position or Vector3.zero
+local limit=(cfg.maxDist or 1200)+250
+local function checkModel(m)
+if not m or seen[m]then return end
+seen[m]=true
+if not isBotModel(m)then return end
+local pos=getEntityPos(m)
+if not pos then return end
+if(pos-camPos).Magnitude>limit then return end
+table.insert(found,m)
+end
+local function scanContainer(container,depth)
+if depth>4 or not container then return end
+if container.Name and IGNORE_CONTAINERS[container.Name]then return end
+local ok,children=pcall(function()return container:GetChildren()end)
+if not ok or not children then return end
+for _,child in ipairs(children)do
+if child:IsA("Folder")then scanContainer(child,depth+1)
+elseif child:IsA("Model")then
+checkModel(child)
+if not child:FindFirstChildOfClass("Humanoid")and depth<3 then scanContainer(child,depth+1)end
+end
+end
+end
+pcall(scanContainer,Workspace,0)
+botCache=found
+botsFoundCount=#found
+local active={}
+for _,bot in ipairs(botCache)do active[bot]=true if cfg.espBots and not botEsp[bot]then ensureBotBox(bot)end end
+local toRemove={}
+for bot in pairs(botEsp)do if not active[bot]or not bot.Parent then table.insert(toRemove,bot)end end
+for _,bot in ipairs(toRemove)do destroyBox(botEsp,bot)end
+end
+local chamsCfg={playersColor=Color3.fromRGB(255,60,60),botsColor=Color3.fromRGB(168,85,247),instances={}}
+local function destroyChams(char)local hl=chamsCfg.instances[char]if hl then pcall(function()hl:Destroy()end)chamsCfg.instances[char]=nil end end
+local function createOrUpdateChams(char,color)
+if not char or not char.Parent then return end
+local hl=chamsCfg.instances[char]
+if hl and hl.Parent then
+if hl.FillColor~=color then pcall(function()hl.FillColor=color hl.OutlineColor=color end)end
+return
+end
+local ok,newHl=pcall(function()
+local h=Instance.new("Highlight")
+h.Name="__AstraChams"
+h.Adornee=char
+h.FillColor=color
+h.FillTransparency=0.35
+h.OutlineColor=color
+h.OutlineTransparency=0
+h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+h.Parent=char
+return h
+end)
+if ok and newHl then chamsCfg.instances[char]=newHl end
+end
+local function refreshChamsAll()
+local toRemove={}
+for char,hl in pairs(chamsCfg.instances)do if not hl or not hl.Parent or not char.Parent then table.insert(toRemove,char)end end
+for _,char in ipairs(toRemove)do destroyChams(char)end
+for _,plr in ipairs(Players:GetPlayers())do
+if plr~=LocalPlayer and plr.Character then
+local char=plr.Character
+local hum=getHumanoid(char)
+local skip=(not cfg.chamsPlayers)or not hum or hum.Health<=0 or(cfg.teamCheck and isSameTeam(plr))or isSleeping(char,plr)
+if skip then destroyChams(char)else createOrUpdateChams(char,chamsCfg.playersColor)end
+end
+end
+for bot,_ in pairs(chamsCfg.instances)do if not Players:GetPlayerFromCharacter(bot)then if not cfg.chamsBots or not bot.Parent then destroyChams(bot)end end end
+if cfg.chamsBots then for _,bot in ipairs(botCache)do if bot and bot.Parent and isAliveEntity(bot)and not isSleeping(bot,nil)then createOrUpdateChams(bot,chamsCfg.botsColor)end end end
+end
+local function updateChams()
+if not cfg.chamsPlayers and not cfg.chamsBots then
+if next(chamsCfg.instances)~=nil then for char,_ in pairs(chamsCfg.instances)do destroyChams(char)end end
+return
+end
+if cfg.chamsPlayers then
+for _,plr in ipairs(Players:GetPlayers())do
+if plr~=LocalPlayer and plr.Character then
+local char=plr.Character
+local hum=getHumanoid(char)
+if not hum or hum.Health<=0 or(cfg.teamCheck and isSameTeam(plr))or isSleeping(char,plr)then destroyChams(char)else createOrUpdateChams(char,chamsCfg.playersColor)end
+end
+end
+else
+for char,_ in pairs(chamsCfg.instances)do if Players:GetPlayerFromCharacter(char)then destroyChams(char)end end
+end
+if cfg.chamsBots then
+for _,bot in ipairs(botCache)do if bot and bot.Parent and isAliveEntity(bot)and not isSleeping(bot,nil)then createOrUpdateChams(bot,chamsCfg.botsColor)end end
+else
+for char,_ in pairs(chamsCfg.instances)do if not Players:GetPlayerFromCharacter(char)then destroyChams(char)end end
+end
+end
+local ORE_KEYWORDS={metal=true,sulfur=true,stone=true}
+local oreCache={}
+local oreEspData={}
+local oreCounter=0
+local function isOreModel(m)
+if not m or not m:IsA("Model")then return false end
+if m==LocalPlayer.Character then return false end
+if Players:GetPlayerFromCharacter(m)then return false end
+if getHumanoid(m)then return false end
+if isBotModel(m)then return false end
+local lower=string.lower(m.Name or"")
+if lower==""then return false end
+local matched=false
+for token in string.gmatch(lower,"[%a]+")do if ORE_KEYWORDS[token]then matched=true break end end
+if not matched then return false end
+local hasPart=false
+if m.PrimaryPart and m.PrimaryPart:IsA("BasePart")then hasPart=true end
+if not hasPart then for _,d in ipairs(m:GetDescendants())do if d:IsA("BasePart")then hasPart=true break end end end
+return hasPart
+end
+local function getOreBoxWorld(ore)
+if not ore or not ore.Parent then return nil end
+local minY,maxY=math.huge,-math.huge
+local count=0
+for _,d in ipairs(ore:GetDescendants())do
+if d:IsA("BasePart")and d.Transparency<0.95 then
+local y=d.Position.Y
+local hy=math.abs(d.CFrame.RightVector.Y)*(d.Size.X*0.5)+math.abs(d.CFrame.UpVector.Y)*(d.Size.Y*0.5)+math.abs(d.CFrame.LookVector.Y)*(d.Size.Z*0.5)
+minY=math.min(minY,y-hy)
+maxY=math.max(maxY,y+hy)
+count=count+1
+end
+end
+local ref=ore.PrimaryPart
+if not ref then for _,d in ipairs(ore:GetDescendants())do if d:IsA("BasePart")then ref=d break end end end
+local cx=ref and ref.Position.X or 0
+local cz=ref and ref.Position.Z or 0
+if count>0 and maxY-minY>0.4 and maxY-minY<200 then return Vector3.new(cx,maxY+0.15,cz),Vector3.new(cx,minY-0.15,cz)end
+local ok,cf,sz=pcall(function()return ore:GetBoundingBox()end)
+if ok and cf and sz and sz.Y>0.3 and sz.Y<200 then return cf.Position+Vector3.new(0,sz.Y*0.5,0),cf.Position-Vector3.new(0,sz.Y*0.5,0)end
+return nil
+end
+local function newOreBoxEntry()
+local e={}
+e.container=Instance.new("Frame")
+e.container.BackgroundTransparency=1
+e.container.BorderSizePixel=0
+e.container.ZIndex=2
+e.container.Parent=gui
+local function makePart()
+local f=Instance.new("Frame")
+f.BackgroundColor3=Color3.fromRGB(255,165,0)
+f.BorderSizePixel=0
+f.ZIndex=3
+f.Parent=e.container
+return f
+end
+e.top=makePart()
+e.bottom=makePart()
+e.left=makePart()
+e.right=makePart()
+e.name=Instance.new("TextLabel")
+e.name.BackgroundTransparency=1
+e.name.TextColor3=Color3.fromRGB(255,200,120)
+e.name.TextStrokeTransparency=0.2
+e.name.TextSize=12
+e.name.Font=Enum.Font.SourceSansBold
+e.name.ZIndex=4
+e.name.Visible=false
+e.name.Parent=e.container
+e.info=Instance.new("TextLabel")
+e.info.BackgroundTransparency=1
+e.info.TextColor3=Color3.fromRGB(255,220,160)
+e.info.TextStrokeTransparency=0.2
+e.info.TextSize=11
+e.info.Font=Enum.Font.SourceSans
+e.info.ZIndex=4
+e.info.Visible=false
+e.info.Parent=e.container
+return e
+end
+local function ensureOreBox(ore)if oreEspData[ore]then return end oreEspData[ore]=newOreBoxEntry()end
+local function destroyOreBox(ore)local e=oreEspData[ore]if not e then return end pcall(function()e.container:Destroy()end)oreEspData[ore]=nil end
+local function clearOreBoxes()
+local keys={}
+for k in pairs(oreEspData)do table.insert(keys,k)end
+for _,k in ipairs(keys)do destroyOreBox(k)end
+oreCache={}
+oreCounter=0
+end
+local function scanOres()
+local found={}
+local seen={}
+local camPos=camera and camera.CFrame.Position or Vector3.zero
+local limit=(cfg.espDist or 1200)+250
+local function checkModel(m)
+if not m or seen[m]then return end
+seen[m]=true
+if not isOreModel(m)then return end
+local ref=m.PrimaryPart
+if not ref then for _,d in ipairs(m:GetDescendants())do if d:IsA("BasePart")then ref=d break end end end
+if not ref then return end
+if(ref.Position-camPos).Magnitude>limit then return end
+table.insert(found,m)
+end
+local function scanContainer(container,depth)
+if depth>4 or not container then return end
+if container.Name and IGNORE_CONTAINERS[container.Name]then return end
+local ok,children=pcall(function()return container:GetChildren()end)
+if not ok or not children then return end
+for _,child in ipairs(children)do
+if child:IsA("Folder")then scanContainer(child,depth+1)
+elseif child:IsA("Model")then
+checkModel(child)
+if depth<3 then scanContainer(child,depth+1)end
+end
+end
+end
+pcall(scanContainer,Workspace,0)
+oreCache=found
+oreCounter=#found
+local active={}
+for _,ore in ipairs(oreCache)do active[ore]=true if cfg.oreEsp and not oreEspData[ore]then ensureOreBox(ore)end end
+local toRemove={}
+for ore in pairs(oreEspData)do if not active[ore]or not ore.Parent then table.insert(toRemove,ore)end end
+for _,ore in ipairs(toRemove)do destroyOreBox(ore)end
+end
+local function updateOreESP()
+if not cfg.oreEsp or not camera then return end
+local vs=camera.ViewportSize
+if vs.X<=0 or vs.Y<=0 then return end
+local gs=gui.AbsoluteSize
+if gs.X<=0 or gs.Y<=0 then return end
+local scaleX=gs.X/vs.X
+local scaleY=gs.Y/vs.Y
+local camPos=camera.CFrame.Position
+local limit=cfg.espDist or 1200
+for ore,e in pairs(oreEspData)do
+if not ore.Parent then destroyOreBox(ore)
+else
+local topPos,botPos=getOreBoxWorld(ore)
+if not topPos or not botPos then hideBox(e)
+else
+local midWorld=(topPos+botPos)*0.5
+local dist=(camPos-midWorld).Magnitude
+if dist>limit then hideBox(e)
+else
+local cs,cOn=camera:WorldToViewportPoint(midWorld)
+if not cOn or cs.Z<=0 then hideBox(e)
+else
+local cx=cs.X*scaleX
+local cy=cs.Y*scaleY
+local h=cfg.boxSize or BOX_SIZE
+local w=cfg.boxSize or BOX_SIZE
+local bx=cx-w*0.5
+local by=cy-h*0.5
+e.container.Visible=true
+e.container.Position=UDim2.new(0,bx,0,by)
+e.container.Size=UDim2.new(0,w,0,h)
+local T=1
+e.top.Position=UDim2.new(0,0,0,0)
+e.top.Size=UDim2.new(1,0,0,T)
+e.bottom.Position=UDim2.new(0,0,1,-T)
+e.bottom.Size=UDim2.new(1,0,0,T)
+e.left.Position=UDim2.new(0,0,0,0)
+e.left.Size=UDim2.new(0,T,1,0)
+e.right.Position=UDim2.new(1,-T,0,0)
+e.right.Size=UDim2.new(0,T,1,0)
+if cfg.showName then
+e.name.Visible=true
+e.name.Text=ore.Name
+e.name.Size=UDim2.new(1,80,0,14)
+e.name.Position=UDim2.new(0.5,-40,0,-16)
+e.name.AnchorPoint=Vector2.new(0.5,0)
+else e.name.Visible=false end
+if cfg.showDist then
+e.info.Visible=true
+e.info.Text=tostring(math.floor(dist)).."m"
+e.info.Size=UDim2.new(0,50,0,14)
+e.info.Position=UDim2.new(0.5,-25,1,2)
+e.info.AnchorPoint=Vector2.new(0.5,0)
+e.info.TextXAlignment=Enum.TextXAlignment.Center
+else e.info.Visible=false end
+end
+end
+end
+end
+end
+end
+local function drawOneBox(e,char,hp,label,dist,topPos,botPos,scaleX,scaleY,vs)
+if not topPos or not botPos then hideBox(e)return nil end
+local midWorld=(topPos+botPos)*0.5
+local cs,cOn=camera:WorldToViewportPoint(midWorld)
+if not cOn or cs.Z<=0 then hideBox(e)return nil end
+local cx=cs.X*scaleX
+local cy=cs.Y*scaleY
+local h=cfg.boxSize or BOX_SIZE
+local w=cfg.boxSize or BOX_SIZE
+local bx=cx-w*0.5
+local by=cy-h*0.5
+e.container.Visible=true
+e.container.Position=UDim2.new(0,bx,0,by)
+e.container.Size=UDim2.new(0,w,0,h)
+local T=1
+e.top.Position=UDim2.new(0,0,0,0)
+e.top.Size=UDim2.new(1,0,0,T)
+e.bottom.Position=UDim2.new(0,0,1,-T)
+e.bottom.Size=UDim2.new(1,0,0,T)
+e.left.Position=UDim2.new(0,0,0,0)
+e.left.Size=UDim2.new(0,T,1,0)
+e.right.Position=UDim2.new(1,-T,0,0)
+e.right.Size=UDim2.new(0,T,1,0)
+if cfg.targetHp then
+e.hp.Visible=true
+e.hp.Text=tostring(math.floor(hp)).." HP"
+e.hp.Size=UDim2.new(1,60,0,14)
+e.hp.Position=UDim2.new(0.5,-30,0,-16)
+e.hp.AnchorPoint=Vector2.new(0.5,0)
+else e.hp.Visible=false end
+if cfg.showName then
+e.name.Visible=true
+e.name.Text=label
+e.name.Size=UDim2.new(1,80,0,14)
+e.name.Position=UDim2.new(0.5,-40,1,2)
+e.name.AnchorPoint=Vector2.new(0.5,0)
+else e.name.Visible=false end
+if cfg.showDist then
+e.info.Visible=true
+e.info.Text=tostring(math.floor(dist)).."m"
+e.info.Size=UDim2.new(0,50,0,14)
+e.info.Position=UDim2.new(1,4,0.5,-7)
+e.info.AnchorPoint=Vector2.new(0,0)
+e.info.TextXAlignment=Enum.TextXAlignment.Left
+else e.info.Visible=false end
+return Vector2.new(cx,cy)
+end
+local function updateESP()
+if not camera then return end
+local vs=camera.ViewportSize
+if vs.X<=0 or vs.Y<=0 then return end
+local gs=gui.AbsoluteSize
+if gs.X<=0 or gs.Y<=0 then return end
+local scaleX=gs.X/vs.X
+local scaleY=gs.Y/vs.Y
+local camPos=camera.CFrame.Position
+local espLimit=cfg.espDist or cfg.maxDist
+if cfg.espPlayers then
+for _,plr in ipairs(Players:GetPlayers())do if plr~=LocalPlayer and not espPlayers[plr]then ensurePlayerBox(plr)end end
+for plr,e in pairs(espPlayers)do
+local char=plr.Character
+local hum=getHumanoid(char)
+if not plr.Parent or not char or not hum or hum.Health<=0 or(cfg.teamCheck and isSameTeam(plr))or isSleeping(char,plr)then hideBox(e)
+else
+local tp=getEntityPos(char)
+local dist=tp and(camPos-tp).Magnitude or math.huge
+if dist>espLimit then hideBox(e)
+else
+local topPos,botPos=getBoxWorld(char)
+if topPos and botPos then drawOneBox(e,char,hum.Health,plr.Name,dist,topPos,botPos,scaleX,scaleY,vs)else hideBox(e)end
+end
+end
+end
+else for _,e in pairs(espPlayers)do hideBox(e)end end
+if cfg.espBots then
+for bot,e in pairs(botEsp)do
+if not bot.Parent or isSleeping(bot,nil)then hideBox(e)
+else
+local hp=getEntityHealth(bot)
+if hp<=0 then hideBox(e)
+else
+local tp=getEntityPos(bot)
+local dist=tp and(camPos-tp).Magnitude or math.huge
+if dist>espLimit then hideBox(e)
+else
+local topPos,botPos=getBoxWorld(bot)
+if topPos and botPos then drawOneBox(e,bot,hp,bot.Name or"Bot",dist,topPos,botPos,scaleX,scaleY,vs)else hideBox(e)end
+end
+end
+end
+end
+else for _,e in pairs(botEsp)do hideBox(e)end end
+end
+local lockedChar=nil
+local lastAcquire=0
+local function getAimCenterViewport()
+if not camera then return Vector2.new(0,0)end
+local vs=camera.ViewportSize
+return Vector2.new(vs.X*0.5,vs.Y*0.5)
+end
+local function acquireTarget()
+if not camera then return nil end
+local camPos=camera.CFrame.Position
+local center=getAimCenterViewport()
+local best,bestScore=nil,math.huge
+local function test(char,tp)
+local dist=(camPos-tp).Magnitude
+if dist>cfg.maxDist or dist<1 then return end
+local sp,onScreen=camera:WorldToViewportPoint(tp)
+if not onScreen or sp.Z<=0 then return end
+local sd=(Vector2.new(sp.X,sp.Y)-center).Magnitude
+if sd<=cfg.fov and sd<bestScore and isVisible(char,tp)then best=char bestScore=sd end
+end
+if cfg.aimPlayers then
+for _,plr in ipairs(Players:GetPlayers())do
+if plr~=LocalPlayer and plr.Character then
+local char=plr.Character
+local hum=getHumanoid(char)
+if hum and hum.Health>0 and not(cfg.teamCheck and isSameTeam(plr))and not isSleeping(char,plr)then
+local tp=getAimTargetPos(char)
+if tp then test(char,tp)end
+end
+end
+end
+end
+if cfg.aimBots then
+for _,bot in ipairs(botCache)do
+if bot and bot.Parent and isAliveEntity(bot)and not isSleeping(bot,nil)then
+local tp=getAimTargetPos(bot)
+if tp then test(bot,tp)end
+end
+end
+end
+return best
+end
+local function updateAimbot(dt)
+if not cfg.aimbot or not camera then lockedChar=nil return end
+if lockedChar then
+local plr=Players:GetPlayerFromCharacter(lockedChar)
+local allowed=(plr and cfg.aimPlayers)or((not plr)and cfg.aimBots)
+local tp=allowed and getAimTargetPos(lockedChar)or nil
+if not allowed or not tp or not lockedChar.Parent or not isAliveEntity(lockedChar)or isSleeping(lockedChar,plr)then lockedChar=nil
+else
+local center=getAimCenterViewport()
+local sp,onScreen=camera:WorldToViewportPoint(tp)
+if not onScreen or sp.Z<=0 or(Vector2.new(sp.X,sp.Y)-center).Magnitude>cfg.fov or not isVisible(lockedChar,tp)then lockedChar=nil end
+end
+end
+if not lockedChar and tick()-lastAcquire>=0.06 then lastAcquire=tick()lockedChar=acquireTarget()end
+if not lockedChar then return end
+local tp=getAimTargetPos(lockedChar)
+if not tp then lockedChar=nil return end
+local camCF=camera.CFrame
+local camPos=camCF.Position
+local dir=tp-camPos
+if dir.Magnitude<2 then return end
+if dir.Unit:Dot(camCF.LookVector)>0.99995 then return end
+local targetCF=CFrame.lookAt(camPos,tp)
+local alpha
+if cfg.smoothEnabled then alpha=math.clamp(cfg.smooth*dt*60,0.01,0.4)else alpha=1 end
+camera.CFrame=camCF:Lerp(targetCF,alpha)
+end
+local function makeToggle(parent,text,default,callback)
+local frame=Instance.new("Frame")
+frame.Size=UDim2.new(1,0,0,24)
+frame.BackgroundTransparency=1
+frame.Parent=parent
+local label=Instance.new("TextLabel")
+label.Size=UDim2.new(1,-70,1,0)
+label.BackgroundTransparency=1
+label.Text=text
+label.TextColor3=Color3.fromRGB(245,245,245)
+label.TextSize=13
+label.Font=Enum.Font.SourceSansSemibold
+label.TextXAlignment=Enum.TextXAlignment.Left
+label.Parent=frame
+local btn=Instance.new("TextButton")
+btn.Size=UDim2.new(0,58,0,20)
+btn.Position=UDim2.new(1,-58,0.5,-10)
+btn.BackgroundColor3=default and Color3.fromRGB(80,180,90)or Color3.fromRGB(65,45,45)
+btn.Text=default and"ON"or"OFF"
+btn.TextColor3=Color3.fromRGB(255,255,255)
+btn.TextSize=12
+btn.Font=Enum.Font.SourceSansBold
+btn.AutoButtonColor=false
+btn.Parent=frame
+local bc=Instance.new("UICorner")bc.CornerRadius=UDim.new(0,4)bc.Parent=btn
+local state=default
+btn.MouseButton1Click:Connect(function()
+state=not state
+btn.Text=state and"ON"or"OFF"
+btn.BackgroundColor3=state and Color3.fromRGB(80,180,90)or Color3.fromRGB(65,45,45)
+if callback then callback(state)end
+end)
+end
+local function makeSlider(parent,text,min,max,default,step,callback)
+local frame=Instance.new("Frame")
+frame.Size=UDim2.new(1,0,0,24)
+frame.BackgroundTransparency=1
+frame.Parent=parent
+local label=Instance.new("TextLabel")
+label.Size=UDim2.new(1,-122,1,0)
+label.BackgroundTransparency=1
+label.Text=text
+label.TextColor3=Color3.fromRGB(245,245,245)
+label.TextSize=13
+label.Font=Enum.Font.SourceSansSemibold
+label.TextXAlignment=Enum.TextXAlignment.Left
+label.Parent=frame
+local valLabel=Instance.new("TextLabel")
+valLabel.Size=UDim2.new(0,58,0,20)
+valLabel.Position=UDim2.new(1,-116,0.5,-10)
+valLabel.BackgroundColor3=Color3.fromRGB(42,48,66)
+valLabel.BorderSizePixel=0
+valLabel.TextColor3=Color3.fromRGB(255,255,255)
+valLabel.TextSize=12
+valLabel.Font=Enum.Font.SourceSansBold
+valLabel.TextXAlignment=Enum.TextXAlignment.Center
+valLabel.Parent=frame
+local vc=Instance.new("UICorner")vc.CornerRadius=UDim.new(0,4)vc.Parent=valLabel
+local minus=Instance.new("TextButton")
+minus.Size=UDim2.new(0,26,0,20)
+minus.Position=UDim2.new(1,-56,0.5,-10)
+minus.BackgroundColor3=Color3.fromRGB(60,65,85)
+minus.Text="-"
+minus.TextColor3=Color3.fromRGB(255,255,255)
+minus.TextSize=14
+minus.Font=Enum.Font.SourceSansBold
+minus.AutoButtonColor=false
+minus.Parent=frame
+local mc=Instance.new("UICorner")mc.CornerRadius=UDim.new(0,4)mc.Parent=minus
+local plus=Instance.new("TextButton")
+plus.Size=UDim2.new(0,26,0,20)
+plus.Position=UDim2.new(1,-27,0.5,-10)
+plus.BackgroundColor3=Color3.fromRGB(60,65,85)
+plus.Text="+"
+plus.TextColor3=Color3.fromRGB(255,255,255)
+plus.TextSize=14
+plus.Font=Enum.Font.SourceSansBold
+plus.AutoButtonColor=false
+plus.Parent=frame
+local pc=Instance.new("UICorner")pc.CornerRadius=UDim.new(0,4)pc.Parent=plus
+local function fmt(v)if step<1 then return string.format("%.2f",v)end return tostring(math.floor(v+0.5))end
+local value=default
+valLabel.Text=fmt(value)
+local function apply(v)
+value=math.clamp(v,min,max)
+if step>=1 then value=math.floor(value+0.5)else value=math.floor(value*100+0.5)/100 end
+valLabel.Text=fmt(value)
+if callback then callback(value)end
+end
+minus.MouseButton1Click:Connect(function()apply(value-step)end)
+plus.MouseButton1Click:Connect(function()apply(value+step)end)
+end
+local function makeModeToggle(parent,text,default,options,callback)
+local frame=Instance.new("Frame")
+frame.Size=UDim2.new(1,0,0,24)
+frame.BackgroundTransparency=1
+frame.Parent=parent
+local label=Instance.new("TextLabel")
+label.Size=UDim2.new(1,-70,1,0)
+label.BackgroundTransparency=1
+label.Text=text
+label.TextColor3=Color3.fromRGB(245,245,245)
+label.TextSize=13
+label.Font=Enum.Font.SourceSansSemibold
+label.TextXAlignment=Enum.TextXAlignment.Left
+label.Parent=frame
+local btn=Instance.new("TextButton")
+btn.Size=UDim2.new(0,58,0,20)
+btn.Position=UDim2.new(1,-58,0.5,-10)
+btn.BackgroundColor3=Color3.fromRGB(80,105,155)
+btn.Text=default
+btn.TextColor3=Color3.fromRGB(255,255,255)
+btn.TextSize=12
+btn.Font=Enum.Font.SourceSansBold
+btn.AutoButtonColor=false
+btn.Parent=frame
+local bc=Instance.new("UICorner")bc.CornerRadius=UDim.new(0,4)bc.Parent=btn
+local idx=1
+for i,o in ipairs(options)do if o==default then idx=i break end end
+btn.MouseButton1Click:Connect(function()
+idx=idx+1
+if idx>#options then idx=1 end
+btn.Text=options[idx]
+if callback then callback(options[idx])end
+end)
+end
+local menu=Instance.new("Frame")
+menu.Name=randName()
+menu.Size=UDim2.new(0,270,0,500)
+menu.Position=UDim2.new(0,10,0,45)
+menu.BackgroundColor3=Color3.fromRGB(22,22,28)
+menu.BackgroundTransparency=0
+menu.BorderSizePixel=0
+menu.Parent=gui
+local corner=Instance.new("UICorner")corner.CornerRadius=UDim.new(0,8)corner.Parent=menu
+local stroke=Instance.new("UIStroke")
+stroke.Color=Color3.fromRGB(110,110,140)
+stroke.Thickness=1.5
+stroke.Transparency=0
+stroke.Parent=menu
+local topBar=Instance.new("Frame")
+topBar.Name=randName()
+topBar.Size=UDim2.new(1,-16,0,28)
+topBar.Position=UDim2.new(0,8,0,8)
+topBar.BackgroundColor3=Color3.fromRGB(40,42,52)
+topBar.BorderSizePixel=0
+topBar.Active=true
+topBar.Parent=menu
+local tbc=Instance.new("UICorner")tbc.CornerRadius=UDim.new(0,5)tbc.Parent=topBar
+local title=Instance.new("TextLabel")
+title.Size=UDim2.new(1,-40,1,0)
+title.Position=UDim2.new(0,8,0,0)
+title.BackgroundTransparency=1
+title.Text="ASTRA LITE"
+title.TextColor3=Color3.fromRGB(255,255,255)
+title.TextSize=13
+title.Font=Enum.Font.SourceSansBold
+title.TextXAlignment=Enum.TextXAlignment.Left
+title.Parent=topBar
+local toggleBtn=Instance.new("TextButton")
+toggleBtn.Size=UDim2.new(0,24,0,22)
+toggleBtn.Position=UDim2.new(1,-28,0.5,-11)
+toggleBtn.BackgroundColor3=Color3.fromRGB(75,75,95)
+toggleBtn.Text="-"
+toggleBtn.TextColor3=Color3.fromRGB(255,255,255)
+toggleBtn.TextSize=14
+toggleBtn.Font=Enum.Font.SourceSansBold
+toggleBtn.AutoButtonColor=false
+toggleBtn.Parent=topBar
+local tc=Instance.new("UICorner")tc.CornerRadius=UDim.new(0,4)tc.Parent=toggleBtn
+botCounterLabel=Instance.new("TextLabel")
+botCounterLabel.Size=UDim2.new(1,-16,0,14)
+botCounterLabel.Position=UDim2.new(0,8,0,38)
+botCounterLabel.BackgroundTransparency=1
+botCounterLabel.Text="Bots: 0"
+botCounterLabel.TextColor3=Color3.fromRGB(180,220,180)
+botCounterLabel.TextSize=11
+botCounterLabel.Font=Enum.Font.SourceSans
+botCounterLabel.TextXAlignment=Enum.TextXAlignment.Left
+botCounterLabel.Parent=menu
+local function updateStatusLabel()
+if not botCounterLabel then return end
+local text="Bots: "..tostring(botsFoundCount)
+if cfg.oreEsp then text=text.." | Ore: "..tostring(oreCounter)end
+if cfg.targetHp then
+if lockedChar then
+local hp,maxHp=getEntityHealth(lockedChar)
+text=text.." | Target HP: "..tostring(math.floor(hp)).."/"..tostring(math.floor(maxHp))
+else text=text.." | Target HP: -" end
+end
+botCounterLabel.Text=text
+end
+local minimized=false
+local tabBar=Instance.new("Frame")
+tabBar.Name=randName()
+tabBar.Position=UDim2.new(0,8,0,56)
+tabBar.Size=UDim2.new(1,-16,0,24)
+tabBar.BackgroundTransparency=1
+tabBar.Parent=menu
+local tabLayout=Instance.new("UIListLayout")
+tabLayout.FillDirection=Enum.FillDirection.Horizontal
+tabLayout.HorizontalAlignment=Enum.HorizontalAlignment.Center
+tabLayout.Padding=UDim.new(0,4)
+tabLayout.SortOrder=Enum.SortOrder.LayoutOrder
+tabLayout.Parent=tabBar
+local function makeScroll()
+local s=Instance.new("ScrollingFrame")
+s.Position=UDim2.new(0,8,0,86)
+s.Size=UDim2.new(1,-16,1,-128)
+s.BackgroundTransparency=1
+s.BorderSizePixel=0
+s.ScrollBarThickness=6
+s.ScrollBarImageColor3=Color3.fromRGB(130,130,160)
+s.CanvasSize=UDim2.new(0,0,0,0)
+s.AutomaticCanvasSize=Enum.AutomaticSize.Y
+s.ScrollingEnabled=true
+s.Active=true
+s.ClipsDescendants=true
+s.ElasticBehavior=Enum.ElasticBehavior.WhenScrollable
+s.Visible=false
+s.Parent=menu
+local layout=Instance.new("UIListLayout")
+layout.Padding=UDim.new(0,4)
+layout.SortOrder=Enum.SortOrder.LayoutOrder
+layout.Parent=s
+return s
+end
+local scrollESP=makeScroll()
+local scrollCombat=makeScroll()
+local scrollMisc=makeScroll()
+local tabButtons={}
+local activeTab=1
+local function showTab(index)
+activeTab=index
+scrollESP.Visible=(index==1)and not minimized
+scrollCombat.Visible=(index==2)and not minimized
+scrollMisc.Visible=(index==3)and not minimized
+for i,b in ipairs(tabButtons)do b.BackgroundColor3=(i==index)and Color3.fromRGB(80,105,155)or Color3.fromRGB(55,57,70)end
+end
+local function makeTab(text,index)
+local b=Instance.new("TextButton")
+b.Size=UDim2.new(0.32,0,1,0)
+b.BackgroundColor3=Color3.fromRGB(55,57,70)
+b.Text=text
+b.TextColor3=Color3.fromRGB(255,255,255)
+b.TextSize=13
+b.Font=Enum.Font.SourceSansBold
+b.AutoButtonColor=false
+b.LayoutOrder=index
+b.Parent=tabBar
+local c=Instance.new("UICorner")c.CornerRadius=UDim.new(0,4)c.Parent=b
+b.MouseButton1Click:Connect(function()if minimized then return end showTab(index)end)
+tabButtons[index]=b
+return b
+end
+makeTab("ESP",1)
+makeTab("Combat",2)
+makeTab("Misc",3)
+makeToggle(scrollESP,"ESP Players",true,function(v)
+cfg.espPlayers=v
+if not v then clearTable(espPlayers)else for _,plr in ipairs(Players:GetPlayers())do if plr~=LocalPlayer then ensurePlayerBox(plr)end end end
+end)
+makeToggle(scrollESP,"ESP Bots",false,function(v)
+cfg.espBots=v
+if not v then clearTable(botEsp)else task.spawn(scanBots)end
+end)
+makeToggle(scrollESP,"Show Name",true,function(v)cfg.showName=v end)
+makeToggle(scrollESP,"Show Dist",true,function(v)cfg.showDist=v end)
+makeToggle(scrollESP,"Target HP",true,function(v)cfg.targetHp=v end)
+makeSlider(scrollESP,"Box Size",20,200,cfg.boxSize,5,function(v)cfg.boxSize=v end)
+makeSlider(scrollESP,"ESP Dist",100,2500,cfg.espDist,100,function(v)cfg.espDist=v end)
+makeToggle(scrollESP,"Chams Players (Red)",false,function(v)cfg.chamsPlayers=v refreshChamsAll()end)
+makeToggle(scrollESP,"Chams Bots (Purple)",false,function(v)cfg.chamsBots=v refreshChamsAll()end)
+makeToggle(scrollESP,"Ore ESP",false,function(v)cfg.oreEsp=v if not v then clearOreBoxes()else task.spawn(scanOres)end end)
+makeToggle(scrollCombat,"Aimbot",true,function(v)cfg.aimbot=v if not v then lockedChar=nil end updateFovVisual()end)
+makeToggle(scrollCombat,"Aim Players",true,function(v)cfg.aimPlayers=v end)
+makeToggle(scrollCombat,"Aim Bots",false,function(v)cfg.aimBots=v if v then task.spawn(scanBots)end end)
+makeModeToggle(scrollCombat,"Aim Part",cfg.aimPart,{"Head","Body"},function(v)cfg.aimPart=v end)
+makeSlider(scrollCombat,"FOV",20,500,cfg.fov,10,function(v)cfg.fov=v updateFovVisual()end)
+makeSlider(scrollCombat,"Smooth",0.02,0.5,cfg.smooth,0.02,function(v)cfg.smooth=v end)
+makeSlider(scrollCombat,"Dist",100,2500,cfg.maxDist,100,function(v)cfg.maxDist=v end)
+makeToggle(scrollCombat,"Team Check",true,function(v)cfg.teamCheck=v end)
+makeToggle(scrollCombat,"Wall Check",true,function(v)cfg.wallCheck=v end)
+makeToggle(scrollCombat,"FOV Circle",true,function(v)cfg.fovCircle=v updateFovVisual()end)
+local rejoinBtn=Instance.new("TextButton")
+rejoinBtn.Size=UDim2.new(1,0,0,28)
+rejoinBtn.BackgroundColor3=Color3.fromRGB(60,100,160)
+rejoinBtn.Text="Rejoin Server"
+rejoinBtn.TextColor3=Color3.fromRGB(255,255,255)
+rejoinBtn.TextSize=13
+rejoinBtn.Font=Enum.Font.SourceSansBold
+rejoinBtn.AutoButtonColor=false
+rejoinBtn.Parent=scrollMisc
+local rjc=Instance.new("UICorner")rjc.CornerRadius=UDim.new(0,5)rjc.Parent=rejoinBtn
+rejoinBtn.MouseButton1Click:Connect(function()
+rejoinBtn.Text="Rejoining..."
+local ok=pcall(function()TeleportService:TeleportToPlaceInstance(game.PlaceId,game.JobId,LocalPlayer)end)
+if not ok then local ok2=pcall(function()TeleportService:Teleport(game.PlaceId,LocalPlayer)end)if not ok2 then rejoinBtn.Text="Rejoin Failed"task.wait(2)rejoinBtn.Text="Rejoin Server"end end
+end)
+makeToggle(scrollMisc,"Full Bright + No Fog",false,function(v)brightCfg.enabled=v if v then applyBright()end end)
+makeToggle(scrollMisc,"Speed Hack",false,function(v)
+speedCfg.enabled=v
+if v then
+task.spawn(function()
+while speedCfg.enabled do
+task.wait(0.15)
+local c=LocalPlayer.Character
+local h=c and c:FindFirstChildOfClass("Humanoid")
+if h and h.Health>0 then
+local target=16*(1+(speedCfg.value-8.0)*0.5)
+if h.WalkSpeed~=target then pcall(function()h.WalkSpeed=target end)end
+end
+end
+end)
+else
+local c=LocalPlayer.Character
+local h=c and c:FindFirstChildOfClass("Humanoid")
+if h then pcall(function()h.WalkSpeed=16 end)end
+end
+end)
+makeSlider(scrollMisc,"Speed Value",8.0,8.5,8.0,0.1,function(v)speedCfg.value=v end)
+makeToggle(scrollMisc,"Jump Power Boost",false,function(v)
+jumpCfg.enabled=v
+if v then
+task.spawn(function()
+while jumpCfg.enabled do
+local c=LocalPlayer.Character
+local h=c and c:FindFirstChildOfClass("Humanoid")
+if h and h.Health>0 then
+pcall(function()
+if h.UseJumpPower==false then h.UseJumpPower=true end
+local target=50+jumpCfg.boost
+if h.JumpPower~=target then h.JumpPower=target end
+end)
+end
+task.wait(1.0)
+end
+end)
+else
+local c=LocalPlayer.Character
+local h=c and c:FindFirstChildOfClass("Humanoid")
+if h then pcall(function()h.JumpPower=50 end)end
+end
+end)
+makeSlider(scrollMisc,"Jump Boost (+)",5,20,15,5,function(v)jumpCfg.boost=v end)
+makeToggle(scrollMisc,"Smooth",false,function(v)cfg.smoothEnabled=v end)
+showTab(1)
+local unloadBtn=Instance.new("TextButton")
+unloadBtn.Size=UDim2.new(1,-16,0,26)
+unloadBtn.Position=UDim2.new(0,8,1,-32)
+unloadBtn.BackgroundColor3=Color3.fromRGB(160,45,45)
+unloadBtn.Text="UNLOAD"
+unloadBtn.TextColor3=Color3.fromRGB(255,255,255)
+unloadBtn.TextSize=13
+unloadBtn.Font=Enum.Font.SourceSansBold
+unloadBtn.AutoButtonColor=false
+unloadBtn.Parent=menu
+local uc=Instance.new("UICorner")uc.CornerRadius=UDim.new(0,5)uc.Parent=unloadBtn
+local function setMinimized(v)
+minimized=v
+toggleBtn.Text=v and"+"or"-"
+scrollESP.Visible=(not v)and(activeTab==1)
+scrollCombat.Visible=(not v)and(activeTab==2)
+scrollMisc.Visible=(not v)and(activeTab==3)
+tabBar.Visible=not v
+unloadBtn.Visible=not v
+botCounterLabel.Visible=not v
+if v then menu.Size=UDim2.new(0,270,0,40)else menu.Size=UDim2.new(0,270,0,500)end
+end
+toggleBtn.MouseButton1Click:Connect(function()setMinimized(not minimized)end)
+local dragging,dragStart,startPos
+topBar.InputBegan:Connect(function(input)
+if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+dragging=true
+dragStart=input.Position
+startPos=menu.Position
+input.Changed:Connect(function()if input.UserInputState==Enum.UserInputState.End then dragging=false end end)
+end
+end)
+UserInputService.InputChanged:Connect(function(input)
+if dragging and(input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch)then
+local delta=input.Position-dragStart
+menu.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,startPos.Y.Scale,startPos.Y.Offset+delta.Y)
+end
+end)
+local RENDER_NAME="R_"..tostring(math.random(100000,999999))
+local running=true
+local connAdded,connRemoving,connCamera,connWorkspaceAdded
+local function unload()
+running=false
+brightCfg.enabled=false
+speedCfg.enabled=false
+jumpCfg.enabled=false
+pcall(unbindBrightSignals)
+pcall(function()
+local c=LocalPlayer.Character
+local h=c and c:FindFirstChildOfClass("Humanoid")
+if h then h.WalkSpeed=16 h.JumpPower=50 end
+end)
+for char,_ in pairs(chamsCfg.instances)do destroyChams(char)end
+pcall(clearOreBoxes)
+pcall(function()RunService:UnbindFromRenderStep(RENDER_NAME)end)
+pcall(function()RunService:UnbindFromRenderStep(FULLBRIGHT_RENDER_NAME)end)
+if connAdded then connAdded:Disconnect()end
+if connRemoving then connRemoving:Disconnect()end
+if connCamera then connCamera:Disconnect()end
+if connWorkspaceAdded then connWorkspaceAdded:Disconnect()end
+clearTable(espPlayers)
+clearTable(botEsp)
+if gui then pcall(function()gui:Destroy()end)end
+end
+unloadBtn.MouseButton1Click:Connect(unload)
+for _,plr in ipairs(Players:GetPlayers())do if plr~=LocalPlayer then ensurePlayerBox(plr)end end
+connAdded=Players.PlayerAdded:Connect(function(plr)if plr~=LocalPlayer then ensurePlayerBox(plr)end end)
+connRemoving=Players.PlayerRemoving:Connect(function(plr)destroyBox(espPlayers,plr)if plr.Character then destroyChams(plr.Character)end end)
+connCamera=Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()camera=Workspace.CurrentCamera end)
+connWorkspaceAdded=Workspace.DescendantAdded:Connect(function(obj)
+if not running then return end
+if obj:IsA("Model")then
+if cfg.espBots or cfg.aimBots or cfg.chamsBots then
+task.defer(function()
+if isBotModel(obj)then
+if cfg.espBots and not botEsp[obj]then ensureBotBox(obj)end
+if cfg.chamsBots then createOrUpdateChams(obj,chamsCfg.botsColor)end
+local exists=false
+for _,b in ipairs(botCache)do if b==obj then exists=true break end end
+if not exists then table.insert(botCache,obj)end
+end
+end)
+end
+if cfg.oreEsp then
+task.defer(function()
+if isOreModel(obj)then
+local exists=false
+for _,o in ipairs(oreCache)do if o==obj then exists=true break end end
+if not exists then table.insert(oreCache,obj)end
+if not oreEspData[obj]then ensureOreBox(obj)end
+end
+end)
+end
+end
+end)
+task.spawn(scanBots)
+task.spawn(function()
+while running do
+if cfg.aimBots or cfg.espBots then pcall(scanBots)
+else
+botCache={}
+botsFoundCount=0
+clearTable(botEsp)
+if not cfg.chamsBots then for char,_ in pairs(chamsCfg.instances)do if not Players:GetPlayerFromCharacter(char)then destroyChams(char)end end end
+end
+if cfg.oreEsp then pcall(scanOres)end
+task.wait(1.0)
+end
+end)
+local lastTime=tick()
+RunService:BindToRenderStep(RENDER_NAME,Enum.RenderPriority.Last.Value,function()
+if not running then return end
+local now=tick()
+local dt=now-lastTime
+lastTime=now
+camera=Workspace.CurrentCamera
+if not camera then return end
+pcall(updateFovVisual)
+pcall(updateESP)
+pcall(updateChams)
+pcall(updateOreESP)
+pcall(updateAimbot,dt)
+pcall(updateStatusLabel)
+end)
