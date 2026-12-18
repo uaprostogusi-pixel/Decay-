@@ -8,7 +8,7 @@ local TeleportService=game:GetService("TeleportService")
 local Lighting=game:GetService("Lighting")
 local LocalPlayer=Players.LocalPlayer
 local camera=Workspace.CurrentCamera
-local cfg={espPlayers=true,espBots=false,aimbot=true,aimPlayers=true,aimBots=false,fov=160,smooth=0.10,smoothEnabled=false,maxDist=1200,teamCheck=true,wallCheck=true,showName=true,showDist=true,fovCircle=true,targetHp=true,boxSize=60,espDist=1200,aimPart="Head",chamsPlayers=false,chamsBots=false,oreEsp=false,crateSkin="OFF"}
+local cfg={espPlayers=true,espBots=false,aimbot=true,aimPlayers=true,aimBots=false,fov=160,smooth=0.10,smoothEnabled=false,maxDist=1000,teamCheck=true,wallCheck=true,showName=true,showDist=true,fovCircle=true,targetHp=true,boxSize=60,espDist=1000,aimPart="Head",chamsPlayers=false,chamsBots=false,oreEsp=false,oreMetal=false,oreSulfur=false,oreStone=false,crateEsp=false,crateSkin="OFF"}
 local AIM_OFFSET_Y=-0.45
 local BOX_SIZE=60
 local uiParent=CoreGui
@@ -333,7 +333,7 @@ local function scanBots()
 local found={}
 local seen={}
 local camPos=camera and camera.CFrame.Position or Vector3.zero
-local limit=(cfg.maxDist or 1200)+250
+local limit=(cfg.maxDist or 1000)+250
 local function checkModel(m)
 if not m or seen[m]then return end
 seen[m]=true
@@ -429,6 +429,13 @@ local ORE_KEYWORDS={metal=true,sulfur=true,stone=true}
 local oreCache={}
 local oreEspData={}
 local oreCounter=0
+local function oreTypeAllowed(m)
+local lower=string.lower(m.Name or"")
+if cfg.oreMetal and string.find(lower,"metal",1,true)then return true end
+if cfg.oreSulfur and string.find(lower,"sulfur",1,true)then return true end
+if cfg.oreStone and string.find(lower,"stone",1,true)then return true end
+return false
+end
 local function isOreModel(m)
 if not m or not m:IsA("Model")then return false end
 if m==LocalPlayer.Character then return false end
@@ -519,11 +526,12 @@ local function scanOres()
 local found={}
 local seen={}
 local camPos=camera and camera.CFrame.Position or Vector3.zero
-local limit=(cfg.espDist or 1200)+250
+local limit=(cfg.espDist or 1000)+250
 local function checkModel(m)
 if not m or seen[m]then return end
 seen[m]=true
 if not isOreModel(m)then return end
+if not(oreTypeAllowed(m)or cfg.oreEsp)then return end
 local ref=m.PrimaryPart
 if not ref then for _,d in ipairs(m:GetDescendants())do if d:IsA("BasePart")then ref=d break end end end
 if not ref then return end
@@ -547,13 +555,13 @@ pcall(scanContainer,Workspace,0)
 oreCache=found
 oreCounter=#found
 local active={}
-for _,ore in ipairs(oreCache)do active[ore]=true if cfg.oreEsp and not oreEspData[ore]then ensureOreBox(ore)end end
+for _,ore in ipairs(oreCache)do active[ore]=true if(cfg.oreEsp or oreTypeAllowed(ore))and not oreEspData[ore]then ensureOreBox(ore)end end
 local toRemove={}
 for ore in pairs(oreEspData)do if not active[ore]or not ore.Parent then table.insert(toRemove,ore)end end
 for _,ore in ipairs(toRemove)do destroyOreBox(ore)end
 end
 local function updateOreESP()
-if not cfg.oreEsp or not camera then return end
+if not(cfg.oreEsp or cfg.oreMetal or cfg.oreSulfur or cfg.oreStone)or not camera then return end
 local vs=camera.ViewportSize
 if vs.X<=0 or vs.Y<=0 then return end
 local gs=gui.AbsoluteSize
@@ -561,9 +569,10 @@ if gs.X<=0 or gs.Y<=0 then return end
 local scaleX=gs.X/vs.X
 local scaleY=gs.Y/vs.Y
 local camPos=camera.CFrame.Position
-local limit=cfg.espDist or 1200
+local limit=cfg.espDist or 1000
 for ore,e in pairs(oreEspData)do
 if not ore.Parent then destroyOreBox(ore)
+elseif not(cfg.oreEsp or oreTypeAllowed(ore))then hideBox(e)
 else
 local topPos,botPos=getOreBoxWorld(ore)
 if not topPos or not botPos then hideBox(e)
@@ -611,6 +620,278 @@ else e.info.Visible=false end
 end
 end
 end
+end
+end
+end
+local CRATE_TARGETS={"wooden crate","small box","base claim","cratemesh"}
+local crateEspData={}
+local crateSkinCfg={mode="OFF",targets={},originals={},highlights={},emitters={}}
+local function nameMatchesCrate(m)
+if not m or not m.Name then return false end
+local lower=string.lower(m.Name)
+for _,kw in ipairs(CRATE_TARGETS)do if lower==kw or string.find(lower,kw,1,true)then return true end end
+return false
+end
+local function isCrateModel(m)
+if not m then return false end
+if m==LocalPlayer.Character then return false end
+if Players:GetPlayerFromCharacter(m)then return false end
+if m:IsA("Model")then
+if getHumanoid(m)then return false end
+return nameMatchesCrate(m) and (m.PrimaryPart~=nil or m:FindFirstChildWhichIsA("BasePart",true)~=nil)
+elseif m:IsA("BasePart")then return nameMatchesCrate(m) end
+return false
+end
+local function collectCrateParts(m)
+local parts={}
+if not m then return parts end
+if m:IsA("BasePart")then table.insert(parts,m) return parts end
+for _,d in ipairs(m:GetDescendants())do if d:IsA("BasePart")then table.insert(parts,d)end end
+return parts
+end
+local function getCrateBoxWorld(m)
+if not m or not m.Parent then return nil end
+local minY,maxY=math.huge,-math.huge
+local count=0
+for _,d in ipairs(collectCrateParts(m))do
+if d.Transparency<0.95 then
+local y=d.Position.Y
+local hy=math.abs(d.CFrame.RightVector.Y)*(d.Size.X*0.5)+math.abs(d.CFrame.UpVector.Y)*(d.Size.Y*0.5)+math.abs(d.CFrame.LookVector.Y)*(d.Size.Z*0.5)
+minY=math.min(minY,y-hy)
+maxY=math.max(maxY,y+hy)
+count=count+1
+end
+end
+if count==0 then return nil end
+local ref=m.PrimaryPart or collectCrateParts(m)[1]
+local cx=ref and ref.Position.X or 0
+local cz=ref and ref.Position.Z or 0
+if maxY-minY>0.2 and maxY-minY<100 then return Vector3.new(cx,maxY+0.15,cz),Vector3.new(cx,minY-0.15,cz)end
+return nil
+end
+local function newCrateBoxEntry()
+local e={}
+e.container=Instance.new("Frame")
+e.container.BackgroundTransparency=1
+e.container.BorderSizePixel=0
+e.container.ZIndex=2
+e.container.Parent=gui
+local function makePart()
+local f=Instance.new("Frame")
+f.BackgroundColor3=Color3.fromRGB(0,220,255)
+f.BorderSizePixel=0
+f.ZIndex=3
+f.Parent=e.container
+return f
+end
+e.top=makePart()
+e.bottom=makePart()
+e.left=makePart()
+e.right=makePart()
+e.name=Instance.new("TextLabel")
+e.name.BackgroundTransparency=1
+e.name.TextColor3=Color3.fromRGB(180,240,255)
+e.name.TextStrokeTransparency=0.2
+e.name.TextSize=12
+e.name.Font=Enum.Font.SourceSansBold
+e.name.ZIndex=4
+e.name.Visible=false
+e.name.Parent=e.container
+e.info=Instance.new("TextLabel")
+e.info.BackgroundTransparency=1
+e.info.TextColor3=Color3.fromRGB(200,245,255)
+e.info.TextStrokeTransparency=0.2
+e.info.TextSize=11
+e.info.Font=Enum.Font.SourceSans
+e.info.ZIndex=4
+e.info.Visible=false
+e.info.Parent=e.container
+return e
+end
+local function ensureCrateBox(m)if crateEspData[m]then return end crateEspData[m]=newCrateBoxEntry()end
+local function destroyCrateBox(m)local e=crateEspData[m]if not e then return end pcall(function()e.container:Destroy()end)crateEspData[m]=nil end
+local function clearCrateBoxes()
+local keys={}
+for k in pairs(crateEspData)do table.insert(keys,k)end
+for _,k in ipairs(keys)do destroyCrateBox(k)end
+end
+local function scanCrates()
+local found={}
+local seen={}
+local camPos=camera and camera.CFrame.Position or Vector3.zero
+local limit=(cfg.espDist or 1000)+250
+local function checkObj(m)
+if not m or seen[m]then return end
+seen[m]=true
+if not isCrateModel(m)then return end
+local ref=m.PrimaryPart or (m:IsA("BasePart")and m)or m:FindFirstChildWhichIsA("BasePart",true)
+if not ref then return end
+if(ref.Position-camPos).Magnitude>limit then return end
+table.insert(found,m)
+end
+local function scanContainer(container,depth)
+if depth>4 or not container then return end
+if container.Name and IGNORE_CONTAINERS[container.Name]then return end
+local ok,children=pcall(function()return container:GetChildren()end)
+if not ok or not children then return end
+for _,child in ipairs(children)do
+if child:IsA("Folder")then scanContainer(child,depth+1)
+elseif child:IsA("Model")then checkObj(child) if depth<3 then scanContainer(child,depth+1)end
+elseif child:IsA("BasePart")then checkObj(child) end
+end
+end
+pcall(scanContainer,Workspace,0)
+for m in pairs(crateEspData)do if not seen[m]or not m.Parent then destroyCrateBox(m)end end
+for _,m in ipairs(found)do if not crateEspData[m]then ensureCrateBox(m)end end
+for m in pairs(crateSkinCfg.targets)do if not seen[m]or not m.Parent then pcall(restoreCrate) crateSkinCfg.targets[m]=nil end end
+for _,m in ipairs(found)do crateSkinCfg.targets[m]=true if crateSkinCfg.mode~="OFF"then applyCrate(m,crateSkinCfg.mode)end end
+end
+local function updateCrateESP()
+if not cfg.crateEsp or not camera then return end
+local vs=camera.ViewportSize
+if vs.X<=0 or vs.Y<=0 then return end
+local gs=gui.AbsoluteSize
+if gs.X<=0 or gs.Y<=0 then return end
+local scaleX=gs.X/vs.X
+local scaleY=gs.Y/vs.Y
+local camPos=camera.CFrame.Position
+local limit=cfg.espDist or 1000
+for m,e in pairs(crateEspData)do
+if not m.Parent then destroyCrateBox(m)
+else
+local topPos,botPos=getCrateBoxWorld(m)
+if not topPos or not botPos then hideBox(e)
+else
+local midWorld=(topPos+botPos)*0.5
+local dist=(camPos-midWorld).Magnitude
+if dist>limit then hideBox(e)
+else
+local cs,cOn=camera:WorldToViewportPoint(midWorld)
+if not cOn or cs.Z<=0 then hideBox(e)
+else
+local cx=cs.X*scaleX
+local cy=cs.Y*scaleY
+local h=cfg.boxSize or BOX_SIZE
+local w=cfg.boxSize or BOX_SIZE
+local bx=cx-w*0.5
+local by=cy-h*0.5
+e.container.Visible=true
+e.container.Position=UDim2.new(0,bx,0,by)
+e.container.Size=UDim2.new(0,w,0,h)
+local T=1
+e.top.Position=UDim2.new(0,0,0,0)
+e.top.Size=UDim2.new(1,0,0,T)
+e.bottom.Position=UDim2.new(0,0,1,-T)
+e.bottom.Size=UDim2.new(1,0,0,T)
+e.left.Position=UDim2.new(0,0,0,0)
+e.left.Size=UDim2.new(0,T,1,0)
+e.right.Position=UDim2.new(1,-T,0,0)
+e.right.Size=UDim2.new(0,T,1,0)
+if cfg.showName then
+e.name.Visible=true
+e.name.Text=m.Name
+e.name.Size=UDim2.new(1,80,0,14)
+e.name.Position=UDim2.new(0.5,-40,0,-16)
+e.name.AnchorPoint=Vector2.new(0.5,0)
+else e.name.Visible=false end
+if cfg.showDist then
+e.info.Visible=true
+e.info.Text=tostring(math.floor(dist)).."m"
+e.info.Size=UDim2.new(0,50,0,14)
+e.info.Position=UDim2.new(0.5,-25,1,2)
+e.info.AnchorPoint=Vector2.new(0.5,0)
+e.info.TextXAlignment=Enum.TextXAlignment.Center
+else e.info.Visible=false end
+end
+end
+end
+end
+end
+end
+local function restoreCrate(m)
+local orig=crateSkinCfg.originals[m]
+if orig then
+for part,data in pairs(orig)do if part and part.Parent then pcall(function()part.Color=data.Color part.Material=data.Material end)end end
+crateSkinCfg.originals[m]=nil
+end
+local hl=crateSkinCfg.highlights[m]
+if hl then pcall(function()hl:Destroy()end)crateSkinCfg.highlights[m]=nil end
+local em=crateSkinCfg.emitters[m]
+if em then pcall(function()em:Destroy()end)crateSkinCfg.emitters[m]=nil end
+end
+local function applyCrate(m,mode)
+if not m or not m.Parent then return end
+if mode=="OFF"then restoreCrate(m) return end
+local parts=collectCrateParts(m)
+if #parts==0 then return end
+if not crateSkinCfg.originals[m]then
+crateSkinCfg.originals[m]={}
+for _,part in ipairs(parts)do crateSkinCfg.originals[m][part]={Color=part.Color,Material=part.Material} end
+end
+local baseColor
+if mode=="Toxic"then baseColor=Color3.fromRGB(80,255,80)else baseColor=Color3.fromRGB(255,100,30)end
+for _,part in ipairs(parts)do pcall(function()part.Color=baseColor part.Material=Enum.Material.Neon end)end
+local hl=crateSkinCfg.highlights[m]
+if not hl or not hl.Parent then
+local ok,newHl=pcall(function()
+local h=Instance.new("Highlight")
+h.Name="__AstraCrateSkin"
+h.Adornee=m
+h.FillColor=baseColor
+h.FillTransparency=0.35
+h.OutlineColor=baseColor
+h.OutlineTransparency=0
+h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+h.Parent=m
+return h
+end)
+if ok and newHl then crateSkinCfg.highlights[m]=newHl end
+end
+local em=crateSkinCfg.emitters[m]
+if not em or not em.Parent then
+local host=parts[1]
+if host then
+local ok,newEm=pcall(function()
+local e=Instance.new("ParticleEmitter")
+e.Name="__AstraCrateParticles"
+e.Rate=25
+e.Lifetime=NumberRange.new(0.4,0.9)
+e.Speed=NumberRange.new(2,5)
+e.SpreadAngle=Vector2.new(45,45)
+e.Size=NumberSequence.new(0.25)
+e.Color=ColorSequence.new(baseColor)
+e.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.3),NumberSequenceKeypoint.new(1,1)})
+e.LightEmission=1
+e.Parent=host
+return e
+end)
+if ok and newEm then crateSkinCfg.emitters[m]=newEm end
+end
+end
+end
+local function restoreAllCrates()
+for m in pairs(crateSkinCfg.targets)do restoreCrate(m)end
+crateSkinCfg.targets={}
+end
+local function applyCrateSkin(mode)
+crateSkinCfg.mode=mode
+if mode=="OFF"then restoreAllCrates() return end
+for m in pairs(crateSkinCfg.targets)do applyCrate(m,mode)end
+end
+local cratePulseTime=0
+local function updateCratePulse(dt)
+if crateSkinCfg.mode=="OFF"then return end
+cratePulseTime=cratePulseTime+dt
+local s=0.5+0.5*math.sin(cratePulseTime*4)
+local baseColor
+if crateSkinCfg.mode=="Toxic"then baseColor=Color3.fromRGB(math.floor(40+80*s),255,math.floor(40+80*s))
+else baseColor=Color3.fromRGB(255,math.floor(60+100*s),math.floor(10+30*s)) end
+for m,_ in pairs(crateSkinCfg.targets)do
+if m and m.Parent then
+local hl=crateSkinCfg.highlights[m]
+if hl and hl.Parent then pcall(function()hl.FillColor=baseColor hl.OutlineColor=baseColor end)end
+local em=crateSkinCfg.emitters[m]
+if em and em.Parent then pcall(function()em.Color=ColorSequence.new(baseColor)end)end
 end
 end
 end
@@ -904,8 +1185,8 @@ end)
 end
 local menu=Instance.new("Frame")
 menu.Name=randName()
-menu.Size=UDim2.new(0,270,0,500)
-menu.Position=UDim2.new(0,10,0,45)
+menu.Size=UDim2.new(0,520,0,360)
+menu.Position=UDim2.new(0.5,-260,0.5,-180)
 menu.BackgroundColor3=Color3.fromRGB(22,22,28)
 menu.BackgroundTransparency=0
 menu.BorderSizePixel=0
@@ -959,12 +1240,12 @@ botCounterLabel.Parent=menu
 local function updateStatusLabel()
 if not botCounterLabel then return end
 local text="Bots: "..tostring(botsFoundCount)
-if cfg.oreEsp then text=text.." | Ore: "..tostring(oreCounter)end
+if cfg.oreEsp or cfg.oreMetal or cfg.oreSulfur or cfg.oreStone then text=text.." | Ore: "..tostring(oreCounter)end
 if cfg.targetHp then
 if lockedChar then
 local hp,maxHp=getEntityHealth(lockedChar)
-text=text.." | Target HP: "..tostring(math.floor(hp)).."/"..tostring(math.floor(maxHp))
-else text=text.." | Target HP: -" end
+text=text.." | HP: "..tostring(math.floor(hp)).."/"..tostring(math.floor(maxHp))
+else text=text.." | HP: -" end
 end
 botCounterLabel.Text=text
 end
@@ -1050,6 +1331,10 @@ makeSlider(scrollESP,"ESP Dist",100,2500,cfg.espDist,100,function(v)cfg.espDist=
 makeToggle(scrollESP,"Chams Players (Red)",false,function(v)cfg.chamsPlayers=v refreshChamsAll()end)
 makeToggle(scrollESP,"Chams Bots (Purple)",false,function(v)cfg.chamsBots=v refreshChamsAll()end)
 makeToggle(scrollESP,"Ore ESP",false,function(v)cfg.oreEsp=v if not v then clearOreBoxes()else task.spawn(scanOres)end end)
+makeToggle(scrollESP,"Metal Ore ESP",false,function(v)cfg.oreMetal=v if not v then clearOreBoxes()else task.spawn(scanOres)end end)
+makeToggle(scrollESP,"Sulfur Ore ESP",false,function(v)cfg.oreSulfur=v if not v then clearOreBoxes()else task.spawn(scanOres)end end)
+makeToggle(scrollESP,"Stone Ore ESP",false,function(v)cfg.oreStone=v if not v then clearOreBoxes()else task.spawn(scanOres)end end)
+makeToggle(scrollESP,"Crate ESP",false,function(v)cfg.crateEsp=v if not v then clearCrateBoxes()else task.spawn(scanCrates)end end)
 makeToggle(scrollCombat,"Aimbot",true,function(v)cfg.aimbot=v if not v then lockedChar=nil end updateFovVisual()end)
 makeToggle(scrollCombat,"Aim Players",true,function(v)cfg.aimPlayers=v end)
 makeToggle(scrollCombat,"Aim Bots",false,function(v)cfg.aimBots=v if v then task.spawn(scanBots)end end)
@@ -1122,179 +1407,6 @@ end
 end)
 makeSlider(scrollMisc,"Jump Boost (+)",5,20,15,5,function(v)jumpCfg.boost=v end)
 makeToggle(scrollMisc,"Smooth",false,function(v)cfg.smoothEnabled=v end)
-local CRATE_TARGETS={"wooden crate","small box","base claim","cratemesh"}
-local crateSkinCfg={mode="OFF",targets={},originals={},highlights={},emitters={}}
-local function nameMatchesCrate(m)
-if not m or not m.Name then return false end
-local lower=string.lower(m.Name)
-for _,kw in ipairs(CRATE_TARGETS)do if lower==kw or string.find(lower,kw,1,true)then return true end end
-return false
-end
-local function isCrateModel(m)
-if not m then return false end
-if m==LocalPlayer.Character then return false end
-if Players:GetPlayerFromCharacter(m)then return false end
-if m:IsA("Model")then
-if getHumanoid(m)then return false end
-return nameMatchesCrate(m) and (m.PrimaryPart~=nil or m:FindFirstChildWhichIsA("BasePart",true)~=nil)
-elseif m:IsA("BasePart")then
-return nameMatchesCrate(m)
-end
-return false
-end
-local function getCratePart(m)
-if not m then return nil end
-if m:IsA("BasePart")then return m end
-if m.PrimaryPart then return m.PrimaryPart end
-return m:FindFirstChildWhichIsA("BasePart",true)
-end
-local function collectCrateParts(m)
-local parts={}
-if not m then return parts end
-if m:IsA("BasePart")then table.insert(parts,m) return parts end
-for _,d in ipairs(m:GetDescendants())do if d:IsA("BasePart")then table.insert(parts,d)end end
-return parts
-end
-local function restoreCrate(m)
-local orig=crateSkinCfg.originals[m]
-if orig then
-for part,data in pairs(orig)do
-if part and part.Parent then
-pcall(function()part.Color=data.Color part.Material=data.Material end)
-end
-end
-crateSkinCfg.originals[m]=nil
-end
-local hl=crateSkinCfg.highlights[m]
-if hl then pcall(function()hl:Destroy()end)crateSkinCfg.highlights[m]=nil end
-local em=crateSkinCfg.emitters[m]
-if em then pcall(function()em:Destroy()end)crateSkinCfg.emitters[m]=nil end
-end
-local function applyCrate(m,mode)
-if not m or not m.Parent then return end
-if mode=="OFF" then restoreCrate(m) return end
-local parts=collectCrateParts(m)
-if #parts==0 then return end
-if not crateSkinCfg.originals[m]then
-crateSkinCfg.originals[m]={}
-for _,part in ipairs(parts)do
-crateSkinCfg.originals[m][part]={Color=part.Color,Material=part.Material}
-end
-end
-local baseColor
-if mode=="Toxic"then baseColor=Color3.fromRGB(80,255,80)else baseColor=Color3.fromRGB(255,100,30)end
-for _,part in ipairs(parts)do
-pcall(function()
-part.Color=baseColor
-part.Material=Enum.Material.Neon
-end)
-end
-local hl=crateSkinCfg.highlights[m]
-if not hl or not hl.Parent then
-local ok,newHl=pcall(function()
-local h=Instance.new("Highlight")
-h.Name="__AstraCrateSkin"
-h.Adornee=m
-h.FillColor=baseColor
-h.FillTransparency=0.35
-h.OutlineColor=baseColor
-h.OutlineTransparency=0
-h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
-h.Parent=m
-return h
-end)
-if ok and newHl then crateSkinCfg.highlights[m]=newHl end
-end
-local em=crateSkinCfg.emitters[m]
-if not em or not em.Parent then
-local host=parts[1]
-if host then
-local ok,newEm=pcall(function()
-local e=Instance.new("ParticleEmitter")
-e.Name="__AstraCrateParticles"
-e.Rate=25
-e.Lifetime=NumberRange.new(0.4,0.9)
-e.Speed=NumberRange.new(2,5)
-e.SpreadAngle=Vector2.new(45,45)
-e.Size=NumberSequence.new(0.25)
-e.Color=ColorSequence.new(baseColor)
-e.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.3),NumberSequenceKeypoint.new(1,1)})
-e.LightEmission=1
-e.Parent=host
-return e
-end)
-if ok and newEm then crateSkinCfg.emitters[m]=newEm end
-end
-end
-end
-local function restoreAllCrates()
-local keys={}
-for m in pairs(crateSkinCfg.targets)do table.insert(keys,m)end
-for _,m in ipairs(keys)do restoreCrate(m)end
-crateSkinCfg.targets={}
-end
-local function applyCrateSkin(mode)
-crateSkinCfg.mode=mode
-if mode=="OFF"then
-restoreAllCrates()
-return
-end
-for m in pairs(crateSkinCfg.targets)do applyCrate(m,mode)end
-end
-local function scanCrates()
-local found={}
-local seen={}
-local function checkObj(m)
-if not m or seen[m]then return end
-seen[m]=true
-if not isCrateModel(m)then return end
-table.insert(found,m)
-end
-local function scanContainer(container,depth)
-if depth>4 or not container then return end
-if container.Name and IGNORE_CONTAINERS[container.Name]then return end
-local ok,children=pcall(function()return container:GetChildren()end)
-if not ok or not children then return end
-for _,child in ipairs(children)do
-if child:IsA("Folder")then
-scanContainer(child,depth+1)
-elseif child:IsA("Model")then
-checkObj(child)
-if depth<3 then scanContainer(child,depth+1)end
-elseif child:IsA("BasePart")then
-checkObj(child)
-end
-end
-end
-pcall(scanContainer,Workspace,0)
-for m in pairs(crateSkinCfg.targets)do
-if not seen[m]or not m.Parent then restoreCrate(m)crateSkinCfg.targets[m]=nil end
-end
-for _,m in ipairs(found)do
-crateSkinCfg.targets[m]=true
-if crateSkinCfg.mode~="OFF"then applyCrate(m,crateSkinCfg.mode)end
-end
-end
-local cratePulseTime=0
-local function updateCratePulse(dt)
-if crateSkinCfg.mode=="OFF"then return end
-cratePulseTime=cratePulseTime+dt
-local s=0.5+0.5*math.sin(cratePulseTime*4)
-local baseColor
-if crateSkinCfg.mode=="Toxic"then
-baseColor=Color3.fromRGB(math.floor(40+80*s),255,math.floor(40+80*s))
-else
-baseColor=Color3.fromRGB(255,math.floor(60+100*s),math.floor(10+30*s))
-end
-for m,_ in pairs(crateSkinCfg.targets)do
-if m and m.Parent then
-local hl=crateSkinCfg.highlights[m]
-if hl and hl.Parent then pcall(function()hl.FillColor=baseColor hl.OutlineColor=baseColor end)end
-local em=crateSkinCfg.emitters[m]
-if em and em.Parent then pcall(function()em.Color=ColorSequence.new(baseColor)end)end
-end
-end
-end
 makeModeToggle(scrollMisc,"Crate Skin",cfg.crateSkin,{"OFF","Toxic","Fire"},function(v)
 cfg.crateSkin=v
 applyCrateSkin(v)
@@ -1321,7 +1433,7 @@ scrollMisc.Visible=(not v)and(activeTab==3)
 tabBar.Visible=not v
 unloadBtn.Visible=not v
 botCounterLabel.Visible=not v
-if v then menu.Size=UDim2.new(0,270,0,40)else menu.Size=UDim2.new(0,270,0,500)end
+if v then menu.Size=UDim2.new(0,520,0,40)else menu.Size=UDim2.new(0,520,0,360)end
 end
 toggleBtn.MouseButton1Click:Connect(function()setMinimized(not minimized)end)
 local dragging,dragStart,startPos
@@ -1355,6 +1467,7 @@ if h then h.WalkSpeed=16 h.JumpPower=50 end
 end)
 for char,_ in pairs(chamsCfg.instances)do destroyChams(char)end
 pcall(clearOreBoxes)
+pcall(clearCrateBoxes)
 pcall(restoreAllCrates)
 pcall(function()RunService:UnbindFromRenderStep(RENDER_NAME)end)
 pcall(function()RunService:UnbindFromRenderStep(FULLBRIGHT_RENDER_NAME)end)
@@ -1385,7 +1498,7 @@ if not exists then table.insert(botCache,obj)end
 end
 end)
 end
-if cfg.oreEsp and obj:IsA("Model")then
+if(cfg.oreEsp or cfg.oreMetal or cfg.oreSulfur or cfg.oreStone)and obj:IsA("Model")then
 task.defer(function()
 if isOreModel(obj)then
 local exists=false
@@ -1395,12 +1508,14 @@ if not oreEspData[obj]then ensureOreBox(obj)end
 end
 end)
 end
-if cfg.crateSkin~="OFF"then
+if cfg.crateEsp and obj then
 task.defer(function()
-if isCrateModel(obj)then
-crateSkinCfg.targets[obj]=true
-applyCrate(obj,cfg.crateSkin)
+if isCrateModel(obj)then if not crateEspData[obj]then ensureCrateBox(obj)end end
+end)
 end
+if cfg.crateSkin~="OFF"and obj then
+task.defer(function()
+if isCrateModel(obj)then crateSkinCfg.targets[obj]=true applyCrate(obj,cfg.crateSkin)end
 end)
 end
 end
@@ -1415,8 +1530,8 @@ botsFoundCount=0
 clearTable(botEsp)
 if not cfg.chamsBots then for char,_ in pairs(chamsCfg.instances)do if not Players:GetPlayerFromCharacter(char)then destroyChams(char)end end end
 end
-if cfg.oreEsp then pcall(scanOres)end
-if cfg.crateSkin~="OFF"then pcall(scanCrates)end
+if cfg.oreEsp or cfg.oreMetal or cfg.oreSulfur or cfg.oreStone then pcall(scanOres)else clearOreBoxes()end
+if cfg.crateEsp or cfg.crateSkin~="OFF"then pcall(scanCrates)else clearCrateBoxes()end
 task.wait(1.0)
 end
 end)
@@ -1432,6 +1547,7 @@ pcall(updateFovVisual)
 pcall(updateESP)
 pcall(updateChams)
 pcall(updateOreESP)
+pcall(updateCrateESP)
 pcall(updateCratePulse,dt)
 pcall(updateAimbot,dt)
 pcall(updateStatusLabel)
