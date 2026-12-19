@@ -31,7 +31,7 @@ pcall(function()if Enum.ScreenInsets and Enum.ScreenInsets.None then gui.ScreenI
 gui.Parent=uiParent
 pcall(function()if syn and syn.protect_gui then syn.protect_gui(gui)end if protect_gui then protect_gui(gui)end end)
 
--- ================= FULL BRIGHT =================
+-- FULL BRIGHT
 local brightCfg={enabled=false}
 local FULLBRIGHT_RENDER_NAME=randName("FB")
 local BRIGHT_TARGETS={ClockTime=12,Brightness=3,Ambient=Color3.fromRGB(255,255,255),OutdoorAmbient=Color3.fromRGB(255,255,255),GlobalShadows=false,FogStart=0,FogEnd=1e9,EnvironmentDiffuseScale=1,EnvironmentSpecularScale=1}
@@ -69,7 +69,7 @@ end
 
 task.spawn(function()while true do if brightCfg.enabled then pcall(applyBright)task.wait(0.2)else task.wait(0.3)end end end)
 
--- ================= FOV =================
+-- FOV
 local fovFrame=Instance.new("Frame")
 fovFrame.AnchorPoint=Vector2.new(0.5,0.5)
 fovFrame.Position=UDim2.new(0.5,0,0.5,0)
@@ -101,7 +101,7 @@ if lockedChar then if Players:GetPlayerFromCharacter(lockedChar)then color=FOV_C
 if fovStroke.Color~=color then fovStroke.Color=color end
 end
 
--- ================= HELPERS =================
+-- HELPERS
 local function isSameTeam(plr)
 if not plr or plr==LocalPlayer then return false end
 local ok1,t1=pcall(function()return plr.Team end)
@@ -265,7 +265,7 @@ end
 
 local IGNORE_CONTAINERS={Camera=true,Terrain=true,Debris=true,Effects=true,EffectsFolder=true,Sounds=true,Sound=true,Lighting=true,Teams=true}
 
--- ================= BOT SCAN =================
+-- BOT SCAN
 local botCache={}
 local botsFoundCount=0
 local botCounterLabel=nil
@@ -332,7 +332,7 @@ botCache=found
 botsFoundCount=#found
 end
 
--- ================= CHAMS =================
+-- CHAMS
 local chamsCfg={playersColor=Color3.fromRGB(255,60,60),botsColor=Color3.fromRGB(168,85,247),instances={}}
 local function destroyChams(char)local hl=chamsCfg.instances[char]if hl then pcall(function()hl:Destroy()end)chamsCfg.instances[char]=nil end end
 local function createOrUpdateChams(char,color)
@@ -396,7 +396,7 @@ for char,_ in pairs(chamsCfg.instances)do if not Players:GetPlayerFromCharacter(
 end
 end
 
--- ================= ORE ESP =================
+-- ORE ESP
 local ORE_KEYWORDS={metal=true,sulfur=true,stone=true}
 local oreCache={}
 local oreEspData={}
@@ -539,7 +539,7 @@ for ore in pairs(oreEspData)do if not active[ore]or not ore.Parent then table.in
 for _,ore in ipairs(toRemove)do destroyOreBox(ore)end
 end
 
--- ================= CRATE / LOOT =================
+-- CRATE / LOOT
 local CRATE_TARGETS={"wooden crate","base claim","small box"}
 local crateEspData={}
 local crateChamsData={}
@@ -858,7 +858,7 @@ for m in pairs(lootEspData)do if not seen[m]or not m.Parent then destroyLootBox(
 for _,m in ipairs(found)do if not lootEspData[m]then ensureLootBox(m)end end
 end
 
--- ================= DRAW / ESP =================
+-- DRAW / ESP
 local espPlayers={}
 local botEsp={}
 
@@ -1241,7 +1241,7 @@ if not m.Parent then destroyCrateChams(m)end
 end
 end
 
--- ================= AIMBOT =================
+-- AIMBOT
 local lockedChar=nil
 local lastAcquire=0
 local function getAimCenterViewport()
@@ -1312,7 +1312,7 @@ if cfg.smoothEnabled then alpha=math.clamp(cfg.smooth*dt*60,0.01,0.4)else alpha=
 camera.CFrame=camCF:Lerp(targetCF,alpha)
 end
 
--- ================= UI =================
+-- UI
 local function makeToggle(parent,text,default,callback)
 local frame=Instance.new("Frame")
 frame.Size=UDim2.new(1,0,0,24)
@@ -1584,7 +1584,7 @@ makeTab("Combat",2)
 makeTab("Misc",3)
 makeTab("Crate",4)
 
--- ===== ESP tab =====
+-- ESP tab
 makeToggle(scrollESP,"ESP Players",true,function(v)
 cfg.espPlayers=v
 if not v then clearTable(espPlayers)else for _,plr in ipairs(Players:GetPlayers())do if plr~=LocalPlayer then ensurePlayerBox(plr)end end end
@@ -1607,7 +1607,7 @@ makeToggle(scrollESP,"Stone Ore ESP",false,function(v)cfg.oreStone=v if not v th
 makeToggle(scrollESP,"Loot ESP",false,function(v)cfg.lootEsp=v if not v then clearLootBoxes()else task.spawn(scanLoot)end end)
 makeToggle(scrollESP,"Crate ESP",false,function(v)cfg.crateEsp=v if not v then clearCrateBoxes()else task.spawn(scanCrates)end end)
 
--- ===== Combat tab =====
+-- Combat tab
 makeToggle(scrollCombat,"Aimbot",true,function(v)cfg.aimbot=v if not v then lockedChar=nil end updateFovVisual()end)
 makeToggle(scrollCombat,"Aim Players",true,function(v)cfg.aimPlayers=v end)
 makeToggle(scrollCombat,"Aim Bots",false,function(v)cfg.aimBots=v if v then task.spawn(scanBots)end end)
@@ -1619,7 +1619,7 @@ makeToggle(scrollCombat,"Team Check",true,function(v)cfg.teamCheck=v end)
 makeToggle(scrollCombat,"Wall Check",true,function(v)cfg.wallCheck=v end)
 makeToggle(scrollCombat,"FOV Circle",true,function(v)cfg.fovCircle=v updateFovVisual()end)
 
--- ===== Misc tab =====
+-- Misc tab
 local rejoinBtn=Instance.new("TextButton")
 rejoinBtn.Size=UDim2.new(1,0,0,28)
 rejoinBtn.BackgroundColor3=Color3.fromRGB(60,100,160)
@@ -1683,7 +1683,7 @@ end)
 makeSlider(scrollMisc,"Jump Boost (+)",5,20,15,5,function(v)jumpCfg.boost=v end)
 makeToggle(scrollMisc,"Smooth",false,function(v)cfg.smoothEnabled=v end)
 
--- ===== Crate tab =====
+-- Crate tab
 makeToggle(scrollCrate,"Crate ESP",false,function(v)cfg.crateEsp=v if not v then clearCrateBoxes()else task.spawn(scanCrates)end end)
 makeToggle(scrollCrate,"Crate Chams",false,function(v)cfg.crateChams=v if not v then for m,_ in pairs(crateChamsData)do destroyCrateChams(m)end else task.spawn(scanCrates)end end)
 makeModeToggle(scrollCrate,"Crate Skin",cfg.crateSkin,{"OFF","Rainbow"},function(v)
@@ -1736,7 +1736,7 @@ menu.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,startPos.Y.Sc
 end
 end)
 
--- ================= LIFECYCLE =================
+-- LIFECYCLE
 local RENDER_NAME=randName("R")
 local running=true
 local connAdded,connRemoving,connCamera,connWorkspaceAdded
